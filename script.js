@@ -287,6 +287,19 @@ function createCard(item, viewName) {
 
         saveSeenItem(item);
         saveUIState();
+
+        if (state.category === "手办") {
+            const itemId = String(item.item_id || item.id || "").match(/\d+/)?.[0];
+            const detailUrl = itemId
+                ? `https://myfigurecollection.net/item/${itemId}`
+                : item.detail_url;
+            if (!detailUrl) {
+                throw new Error("这个手办条目缺少详情页地址。");
+            }
+            window.location.assign(detailUrl);
+            return;
+        }
+
         window.location.assign(item.url);
     };
 

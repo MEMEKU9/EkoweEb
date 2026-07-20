@@ -357,154 +357,53 @@ def manga_page(page: int) -> dict:
     }
 
 
-# ---------- 手办：直接读取 MFC 女性手办搜索结果，1990–2019 ----------
+# ---------- 手办：Render 只读取本地缓存，避免 MFC 对机房 IP 返回 403 ----------
 
-FIGURE_STATE = {
-    "items": [],
-    "seen_candidates": set(),
-    "year": 1990,
-    "source_page": 1,
-    "finished": False,
-}
-
-
-def mfc_search_url(year: int, page: int) -> str:
-    params = {
-        "_tb": "item",
-        "rootId": "0",
-        "categoryId": "-1",
-        "contentLevel": "-1",
-        "year": str(year),
-        "month": "0",
-        "status": "-1",
-        "releaseTypeId": "0",
-        "tags[]": "female_figure",
-        "sort": "date",
-        "order": "asc",
-        "output": "2",
-        "tab": "search",
-        "page": str(page),
-    }
-    return "https://myfigurecollection.net/?" + urlencode(params)
-
-
-def first_value(node, names):
-    for name in names:
-        value = node.get(name)
-        if value:
-            return value
-    return ""
-
-
-def parse_mfc_result_page(html: str, year: int):
-    soup = BeautifulSoup(html, "html.parser")
-    items = []
-
-    # 搜索页本身已经使用 female_figure 标签筛选；这里直接读取卡片，
-    # 不再逐条访问详情页，避免几十次请求导致整页卡在 loading。
-    for link in soup.select('a[href*="/item/"]'):
-        href = absolute_url("https://myfigurecollection.net/", link.get("href"))
-        match = re.search(r"/item/(\d+)", href)
-        if not match:
-            continue
-
-        card = link
-        for _ in range(4):
-            if card.parent is None:
-                break
-            card = card.parent
-            if card.select_one("img"):
-                break
-
-        image_node = link.select_one("img") or card.select_one("img")
-        image = ""
-        image_alt = ""
-        if image_node:
-            image = first_value(
-                image_node,
-                ("data-src", "data-original", "data-lazy-src", "src"),
-            )
-            image = absolute_url("https://myfigurecollection.net/", image)
-            image_alt = clean_text(image_node.get("alt"))
-
-        title = clean_text(
-            link.get("title")
-            or link.get("aria-label")
-            or image_alt
-            or link.get_text(" ", strip=True)
-        )
-
-        if not title:
-            title_node = card.select_one("h1, h2, h3, h4, .title, [class*=title]")
-            title = clean_text(title_node.get_text(" ", strip=True) if title_node else "")
-
-        # 无图卡片通常是导航或推荐链接，不作为信息流条目。
-        if not image:
-            continue
-
-        item_id = match.group(1)
-        items.append({
-            "id": item_id,
-            "title": title or f"MFC Item {item_id}",
-            "url": f"https://myfigurecollection.net/item/{item_id}",
-            "image": image,
-            "year": year,
-            "description": f"MyFigureCollection · {year}",
-            "category": "手办",
-        })
-
-    return deduplicate(items)
-
-
-def source_has_next(html: str, current_page: int) -> bool:
-    soup = BeautifulSoup(html, "html.parser")
-    for link in soup.select('a[href*="page="]'):
-        match = re.search(r"[?&]page=(\d+)", link.get("href") or "")
-        if match and int(match.group(1)) > current_page:
-            return True
-    return False
-
-
-def load_more_figure_index(target_count: int):
-    attempts = 0
-    while len(FIGURE_STATE["items"]) < target_count and not FIGURE_STATE["finished"]:
-        attempts += 1
-        if attempts > 60:
-            break
-
-        year = FIGURE_STATE["year"]
-        source_page = FIGURE_STATE["source_page"]
-        html = get(mfc_search_url(year, source_page), timeout=30).text
-        candidates = parse_mfc_result_page(html, year)
-
-        for candidate in candidates:
-            item_id = candidate["id"]
-            if item_id in FIGURE_STATE["seen_candidates"]:
-                continue
-            FIGURE_STATE["seen_candidates"].add(item_id)
-            FIGURE_STATE["items"].append(candidate)
-            if len(FIGURE_STATE["items"]) >= target_count:
-                break
-
-        if source_has_next(html, source_page):
-            FIGURE_STATE["source_page"] += 1
-        else:
-            FIGURE_STATE["year"] += 1
-            FIGURE_STATE["source_page"] = 1
-            if FIGURE_STATE["year"] > 2019:
-                FIGURE_STATE["finished"] = True
+FIGURES_CACHE_FILE = ROOT / "figures_1990_2010.json"
 
 
 def figures_page(page: int) -> dict:
+    try:
+        items = json.loads(FIGURES_CACHE_FILE.read_text(encoding="utf-8"))
+        if not isinstance(items, list):
+            items = []
+    except (FileNotFoundError, json.JSONDecodeError):
+        items = []
+
+    normalized_items = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        item_id = str(item.get("item_id") or item.get("id") or "").strip()
+        detail_url = str(item.get("detail_url") or item.get("url") or "").strip()
+        match = re.search(r"/item/(\d+)", detail_url)
+        if match:
+            item_id = match.group(1)
+        if item_id.isdigit():
+            detail_url = f"https://myfigurecollection.net/item/{item_id}"
+        else:
+            # 旧缓存若只保存了静态图片地址，不能再把图片当详情页。
+            continue
+        image_url = str(item.get("image_url") or item.get("image") or "").strip()
+        normalized_items.append({
+            **item,
+            "id": item_id,
+            "item_id": item_id,
+            "url": detail_url,
+            "detail_url": detail_url,
+            "image": image_url,
+            "image_url": image_url,
+        })
+
     start = (page - 1) * PAGE_SIZE
-    target_count = start + PAGE_SIZE + 1
-    load_more_figure_index(target_count)
-    items = FIGURE_STATE["items"][start:start + PAGE_SIZE]
+    page_items = normalized_items[start:start + PAGE_SIZE]
 
     return {
-        "items": items,
+        "items": page_items,
         "page": page,
-        "hasNext": len(FIGURE_STATE["items"]) > start + PAGE_SIZE or not FIGURE_STATE["finished"],
+        "hasNext": start + PAGE_SIZE < len(normalized_items),
+        "total": len(normalized_items),
+        "error": "" if normalized_items else "尚未生成手办缓存，请先在电脑运行 更新手办数据.bat",
     }
 
 

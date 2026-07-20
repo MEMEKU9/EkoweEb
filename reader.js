@@ -81,10 +81,10 @@ function setManualPage(page, { reload = true } = {}) {
         embed(archiveEmbedURL(item.identifier, value), `正在打开第 ${value} 页……`);
     }
 
-    pageSave.textContent = "已记录";
+    pageSave.textContent = "已跳转";
     pageSave.classList.add("saved");
     setTimeout(() => {
-        pageSave.textContent = "记录";
+        pageSave.textContent = "跳转";
         pageSave.classList.remove("saved");
     }, 900);
 }
@@ -129,15 +129,21 @@ function trackArchivePage(event) {
 }
 
 function embed(url, message) {
+    clearTimeout(loadTimer);
     loading.textContent = message;
     loading.hidden = false;
     frame.hidden = false;
-    frame.src = url;
 
-    frame.addEventListener("load", () => {
-        clearTimeout(loadTimer);
-        loading.hidden = true;
-    }, { once: true });
+    // 仍使用 Archive.org 官方 BookReader。
+    // 先卸载当前 iframe，再载入新页，避免浏览器复用旧的第一页文档。
+    frame.src = "about:blank";
+    requestAnimationFrame(() => {
+        frame.addEventListener("load", () => {
+            clearTimeout(loadTimer);
+            loading.hidden = true;
+        }, { once: true });
+        frame.src = url;
+    });
 
     loadTimer = window.setTimeout(() => {
         loading.textContent = "阅读器仍在加载；网络较慢时可以继续等待。";
