@@ -110,7 +110,8 @@ function archiveEmbedURL(identifier, page, bookPath = "") {
         .filter(Boolean)
         .map((part) => encodeURIComponent(part))
         .join("/");
-    const leaf = normalizePageNumber(page);
+    // Archive.org 的 n 页码从 0 开始：显示第 1 页时必须使用 n0。
+    const leaf = Math.max(0, normalizePageNumber(page) - 1);
     const middle = inner ? `/${inner}` : "";
     return `https://archive.org/details/${id}${middle}/page/n${leaf}/mode/1up?view=theater&_ekoweb=${Date.now()}`;
 }
@@ -171,16 +172,13 @@ function embed(url, message) {
     loading.hidden = false;
     frame.hidden = false;
 
-    // 仍使用 Archive.org 官方 BookReader。
-    // 先卸载当前 iframe，再载入新页，避免浏览器复用旧的第一页文档。
-    frame.src = "about:blank";
-    requestAnimationFrame(() => {
-        frame.addEventListener("load", () => {
-            clearTimeout(loadTimer);
-            loading.hidden = true;
-        }, { once: true });
-        frame.src = url;
-    });
+    // 手机端必须直接加载目标地址。先切到 about:blank 再换地址，
+    // 在部分手机浏览器中会取消/冻结跨站 iframe 导航，表现为整页白屏。
+    frame.addEventListener("load", () => {
+        clearTimeout(loadTimer);
+        loading.hidden = true;
+    }, { once: true });
+    frame.src = url;
 
     loadTimer = window.setTimeout(() => {
         loading.textContent = "阅读器仍在加载；网络较慢时可以继续等待。";
