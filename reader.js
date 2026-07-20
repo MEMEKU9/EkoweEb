@@ -22,6 +22,8 @@ const loading = document.querySelector(".reader-loading");
 const MANGA_HISTORY_KEY = "ekoweb-manga-history-v7";
 let loadTimer = 0;
 let totalPages = 0;
+let archiveSubpath = String(item?.archiveSubpath || "");
+let archiveSubpathPromise = null;
 
 function readHistory() {
     try {
@@ -73,12 +75,20 @@ async function loadTotalPages() {
     }
 }
 
+function normalizePageNumber(page) {
+    const normalized = String(page ?? "").replace(/[０-９]/g, (char) =>
+        String.fromCharCode(char.charCodeAt(0) - 0xFEE0)
+    );
+    const value = Math.max(1, Math.floor(Number(normalized) || 1));
+    return totalPages > 0 ? Math.min(totalPages, value) : value;
+}
+
 function setManualPage(page, { reload = true } = {}) {
-    const value = Math.max(1, Math.floor(Number(page) || 1));
+    const value = normalizePageNumber(page);
     savePage(value);
     updatePageDisplay(value);
     if (reload) {
-        embed(archiveEmbedURL(item.identifier, value), `正在打开第 ${value} 页……`);
+        embed(archiveEmbedURL(item.identifier, value, item.bookPath), `正在打开第 ${value} 页……`);
     }
 
     pageSave.textContent = "已跳转";
@@ -89,18 +99,41 @@ function setManualPage(page, { reload = true } = {}) {
     }, 900);
 }
 
-function archiveEmbedURL(identifier, page) {
+function archiveEmbedURL(identifier, page, bookPath = "") {
     const id = encodeURIComponent(identifier);
-    const leaf = Math.max(0, Number(page || 1) - 1);
-    // 使用 Archive.org 的 theater（完整 BookReader）页面，而不是精简 embed。
-    // 精简 embed 会在手机宽度下隐藏底部 Page / 进度条；theater 模式保留官方底栏。
-    return `https://archive.org/details/${id}/page/n${leaf}/mode/1up?view=theater`;
+    const inner = String(bookPath || "")
+        .split("/")
+        .filter(Boolean)
+        .map((part) => encodeURIComponent(part))
+        .join("/");
+    const leaf = normalizePageNumber(page);
+    const middle = inner ? `/${inner}` : "";
+    return `https://archive.org/details/${id}${middle}/page/n${leaf}/mode/1up?view=theater&_ekoweb=${Date.now()}`;
+}
+
+async function resolveBookPath() {
+    if (item?.bookPath) return item.bookPath;
+    if (!item?.identifier) return "";
+    try {
+        const response = await fetch(`/api/archive-reader-path?identifier=${encodeURIComponent(item.identifier)}`, { cache: "no-store" });
+        if (!response.ok) return "";
+        const data = await response.json();
+        const bookPath = String(data.bookPath || "").trim();
+        if (bookPath) {
+            item.bookPath = bookPath;
+            savePage(savedPage());
+        }
+        return bookPath;
+    } catch {
+        return "";
+    }
 }
 
 
 function leave() {
-    if (history.length > 1) history.back();
-    else location.href = "index.html";
+    // Archive.org 的官方阅读器会写入自己的浏览历史。
+    // 不使用 history.back()，避免返回到 Archive.org 首页。
+    location.replace("index.html");
 }
 
 function showError(message) {
@@ -150,7 +183,7 @@ function embed(url, message) {
     }, 12000);
 }
 
-function init() {
+async function init() {
     if (!item || !kind) {
         showError("没有收到阅读内容，正在返回信息流……");
         setTimeout(() => location.href = "index.html", 900);
@@ -166,7 +199,9 @@ function init() {
         updatePageDisplay(page);
         savePage(page);
         loadTotalPages();
-        embed(archiveEmbedURL(item.identifier, page), "正在加载官方完整 BookReader……");
+        loading.textContent = "正在识别漫画文件……";
+        const bookPath = await resolveBookPath();
+        embed(archiveEmbedURL(item.identifier, page, bookPath), "正在加载官方完整 BookReader……");
         return;
     }
 

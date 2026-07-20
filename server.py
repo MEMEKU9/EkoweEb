@@ -512,6 +512,45 @@ def fashion_reader_manifest(page_url: str) -> dict:
     return pdf_manifest(title, pdf_url, "fashion:" + page_url, "fashion")
 
 
+
+def archive_reader_path(identifier: str) -> str:
+    metadata = get_json(f"https://archive.org/metadata/{quote(identifier)}")
+    files = metadata.get("files") or []
+    candidates = []
+    for index, entry in enumerate(files):
+        name = str(entry.get("name") or "").strip()
+        if not name:
+            continue
+        lower = name.lower()
+        fmt = str(entry.get("format") or "").lower()
+        readable = (
+            lower.endswith(".pdf")
+            or lower.endswith("_jp2.zip")
+            or lower.endswith(".cbz")
+            or "generic raw book zip" in fmt
+            or "single page processed jp2 zip" in fmt
+        )
+        if not readable:
+            continue
+        penalty = 0
+        if entry.get("source") != "original":
+            penalty += 20
+        if any(token in lower for token in ("_text.pdf", " text.pdf", "_bw.pdf", " bw.pdf")):
+            penalty += 10
+        stem = name
+        for suffix in ("_jp2.zip", "_text.pdf", "_bw.pdf", ".pdf", ".cbz", ".zip"):
+            if stem.lower().endswith(suffix):
+                stem = stem[:-len(suffix)]
+                break
+        stem = stem.strip(" /.")
+        if stem:
+            candidates.append((penalty, index, stem))
+    if not candidates:
+        return ""
+    candidates.sort(key=lambda value: (value[0], value[1]))
+    stem = candidates[0][2]
+    return "" if stem.casefold() == identifier.casefold() else stem
+
 def archive_page_count(identifier: str) -> int:
     metadata = get_json(f"https://archive.org/metadata/{quote(identifier)}")
     files = metadata.get("files") or []
@@ -542,6 +581,36 @@ def archive_page_count(identifier: str) -> int:
 
     return len(root.findall(".//OBJECT"))
 
+
+
+def archive_reader_subpath(identifier: str) -> str:
+    """返回 Archive.org 多文件条目默认 BookReader 的内部书名路径。"""
+    metadata = get_json(f"https://archive.org/metadata/{quote(identifier)}")
+    files = metadata.get("files") or []
+
+    candidates = []
+    for entry in files:
+        name = str(entry.get("name") or "").strip()
+        lower = name.lower()
+        if not name or "/" in name:
+            continue
+        if not lower.endswith((".pdf", ".cbz", ".cbr", ".epub", ".djvu")):
+            continue
+        if any(marker in lower for marker in (
+            "_text.pdf", "_bw.pdf", "text pdf", "_djvu.pdf",
+            "_searchabletext", "_chocr", "_page_numbers",
+        )):
+            continue
+        source = str(entry.get("source") or "")
+        priority = 0 if source == "original" else 1
+        stem = re.sub(r"\.(pdf|cbz|cbr|epub|djvu)$", "", name, flags=re.I)
+        candidates.append((priority, natural_sort_key(name), stem))
+
+    if len(candidates) <= 1:
+        return ""
+
+    candidates.sort(key=lambda row: (row[0], row[1]))
+    return candidates[0][2]
 
 def ia_reader_manifest(identifier: str) -> dict:
     metadata = get_json(f"https://archive.org/metadata/{quote(identifier)}")
@@ -641,6 +710,26 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
+
+
+        if parsed.path == "/api/archive-reader-path":
+            query = parse_qs(parsed.query)
+            identifier = query.get("identifier", [""])[0]
+            try:
+                book_path = archive_reader_path(identifier) if identifier else ""
+                body = json.dumps({"bookPath": book_path}, ensure_ascii=False).encode("utf-8")
+                status = 200
+            except Exception as error:
+                print(f"阅读路径识别失败：{error}")
+                body = json.dumps({"bookPath": "", "error": str(error)}, ensure_ascii=False).encode("utf-8")
+                status = 502
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
         if parsed.path == "/api/archive-page-count":
             query = parse_qs(parsed.query)
