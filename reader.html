@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>EkoweEb Reader</title>
+    <link rel="stylesheet" href="reader.css?v=20">
+</head>
+<body>
+    <main class="immersive-reader">
+        <header class="reader-head">
+            <button type="button" class="reader-back" aria-label="返回信息流">返回</button>
+            <div class="reader-title"></div>
+            <div class="reader-progress" hidden>
+                <span>页码</span>
+                <input class="reader-page-input" type="number" min="1" inputmode="numeric" value="1" aria-label="当前漫画页码">
+                <button type="button" class="reader-page-save">记录</button>
+            </div>
+            <button type="button" class="reader-layout-toggle" hidden>完整页</button>
+            <a class="reader-external" target="_blank" rel="noopener noreferrer">外部打开</a>
+        </header>
+
+        <section class="reader-stage">
+            <p class="reader-loading">正在加载阅读器……</p>
+            <iframe
+                class="reader-frame"
+                title="内嵌阅读器"
+                allowfullscreen
+                webkitallowfullscreen
+                referrerpolicy="no-referrer-when-downgrade"
+                hidden>
+            </iframe>
+        </section>
+    </main>
+    <script src="reader.js?v=20"></script>
+</body>
+</html>

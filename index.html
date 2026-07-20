@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EkoweEb</title>
+    <link rel="stylesheet" href="style.css?v=14">
+</head>
+<body>
+    <div class="app">
+        <header class="top-bar">
+            <div>
+                <h1>EkoweEb</h1>
+                <p>private visual reader</p>
+            </div>
+            <div class="status">
+                <p>mode: selected</p>
+                <p>feed: external</p>
+            </div>
+        </header>
+
+        <nav class="channel-list" aria-label="内容分类">
+            <button type="button" data-category="生物">生物</button>
+            <button type="button" data-category="服装">服装</button>
+            <button type="button" data-category="漫画">漫画</button>
+            <button type="button" data-category="手办">手办</button>
+            <button type="button" data-category="已看">已看</button>
+        </nav>
+
+        <main>
+            <div class="feed-title">
+                <div class="feed-name">
+                    <span>SELECTED FEED</span>
+                    <span class="feed-category">生物</span>
+                </div>
+
+                <button
+                    type="button"
+                    class="manga-history-toggle"
+                    hidden
+                >阅读历史</button>
+            </div>
+
+            <section class="card-grid" aria-live="polite"></section>
+
+            <div class="feed-pager">
+                <button type="button" class="pager-previous">上一页</button>
+                <span class="pager-indicator">1 / 1</span>
+                <button type="button" class="pager-next">下一页</button>
+            </div>
+        </main>
+
+        <footer>
+            <p>EkoweEb v16 · embedded official reader</p>
+        </footer>
+    </div>
+
+    <section class="reader-shell" hidden>
+        <header class="reader-toolbar">
+            <button type="button" class="reader-close">返回</button>
+            <div class="reader-title"></div>
+
+            <div class="reader-page-control">
+                <button type="button" class="reader-prev">上一页</button>
+                <label>
+                    <input
+                        class="reader-page-input"
+                        type="number"
+                        min="1"
+                        step="1"
+                        value="1"
+                    >
+                    <span class="reader-total">/ 1</span>
+                </label>
+                <button type="button" class="reader-jump">跳转</button>
+                <button type="button" class="reader-next">下一页</button>
+            </div>
+
+            <div class="reader-zoom-control">
+                <button type="button" class="reader-zoom-out">－</button>
+                <button type="button" class="reader-fit">适应宽度</button>
+                <button type="button" class="reader-zoom-in">＋</button>
+            </div>
+        </header>
+
+        <div class="reader-stage" tabindex="0">
+            <p class="reader-loading">正在读取页面……</p>
+            <img class="reader-image" alt="" hidden>
+        </div>
+
+        <footer class="reader-bottom">
+            <button type="button" class="reader-prev-bottom">上一页</button>
+            <span class="reader-bottom-indicator">1 / 1</span>
+            <button type="button" class="reader-next-bottom">下一页</button>
+        </footer>
+    </section>
+
+    <script src="script.js?v=15"></script>
+</body>
+</html>
