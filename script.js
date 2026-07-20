@@ -198,10 +198,10 @@ function updateNavigation() {
     historyToggle.classList.toggle("active", state.mangaHistoryMode);
     historyToggle.textContent = state.mangaHistoryMode
         ? "返回漫画"
-        : "阅读历史";
+        : "历史";
 
     feedCategory.textContent = state.mangaHistoryMode
-        ? "漫画 · 阅读历史"
+        ? "漫画 · 历史"
         : state.category;
 }
 

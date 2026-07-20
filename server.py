@@ -8,6 +8,7 @@ import re
 import threading
 import time
 import webbrowser
+import xml.etree.ElementTree as ET
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urljoin, urlparse
@@ -17,8 +18,9 @@ from bs4 import BeautifulSoup
 import fitz
 
 ROOT = Path(__file__).resolve().parent
-HOST = "127.0.0.1"
-PORT = 8765
+HOST = "0.0.0.0"
+PORT = int(os.environ.get("PORT", "8765"))
+IS_RENDER = bool(os.environ.get("RENDER"))
 PAGE_SIZE = 10
 
 HEADERS = {
@@ -611,6 +613,37 @@ def fashion_reader_manifest(page_url: str) -> dict:
     return pdf_manifest(title, pdf_url, "fashion:" + page_url, "fashion")
 
 
+def archive_page_count(identifier: str) -> int:
+    metadata = get_json(f"https://archive.org/metadata/{quote(identifier)}")
+    files = metadata.get("files") or []
+
+    scan_name = ""
+    djvu_name = ""
+    for entry in files:
+        name = str(entry.get("name") or "")
+        lower = name.lower()
+        if lower.endswith("_scandata.xml"):
+            scan_name = name
+            break
+        if lower.endswith("_djvu.xml"):
+            djvu_name = name
+
+    name = scan_name or djvu_name
+    if not name:
+        return 0
+
+    url = f"https://archive.org/download/{quote(identifier)}/{quote(name, safe='/')}"
+    root = ET.fromstring(get(url, timeout=25).content)
+
+    if scan_name:
+        pages = root.findall(".//pageData/page")
+        if not pages:
+            pages = root.findall(".//page")
+        return len(pages)
+
+    return len(root.findall(".//OBJECT"))
+
+
 def ia_reader_manifest(identifier: str) -> dict:
     metadata = get_json(f"https://archive.org/metadata/{quote(identifier)}")
     item_meta = metadata.get("metadata") or {}
@@ -709,6 +742,26 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
+
+        if parsed.path == "/api/archive-page-count":
+            query = parse_qs(parsed.query)
+            identifier = query.get("identifier", [""])[0]
+            try:
+                total = archive_page_count(identifier) if identifier else 0
+                body = json.dumps({"total": total}, ensure_ascii=False).encode("utf-8")
+                status = 200
+            except Exception as error:
+                print(f"页数读取失败：{error}")
+                body = json.dumps({"total": 0, "error": str(error)}, ensure_ascii=False).encode("utf-8")
+                status = 502
+
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
         if parsed.path == "/api/reader":
             query = parse_qs(parsed.query)
@@ -831,12 +884,14 @@ class Handler(SimpleHTTPRequestHandler):
 
 def open_browser(port: int):
     time.sleep(0.8)
-    webbrowser.open(f"http://{HOST}:{port}/")
+    webbrowser.open(f"http://127.0.0.1:{port}/")
 
 
 def create_server():
-    last_error = None
+    if IS_RENDER:
+        return ThreadingHTTPServer((HOST, PORT), Handler), PORT
 
+    last_error = None
     for port in range(PORT, PORT + 20):
         try:
             return ThreadingHTTPServer((HOST, port), Handler), port
@@ -860,11 +915,12 @@ if __name__ == "__main__":
     print("关闭这个窗口，网站就会停止。")
     print("")
 
-    threading.Thread(
-        target=open_browser,
-        args=(active_port,),
-        daemon=True,
-    ).start()
+    if not IS_RENDER:
+        threading.Thread(
+            target=open_browser,
+            args=(active_port,),
+            daemon=True,
+        ).start()
 
     try:
         server.serve_forever()

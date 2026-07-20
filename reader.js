@@ -11,16 +11,17 @@ const kind = payload?.kind || "";
 const title = document.querySelector(".reader-title");
 const backButton = document.querySelector(".reader-back");
 const layoutToggle = document.querySelector(".reader-layout-toggle");
-const externalLink = document.querySelector(".reader-external");
 const progressControls = document.querySelector(".reader-progress");
 const pageInput = document.querySelector(".reader-page-input");
 const pageSave = document.querySelector(".reader-page-save");
+const pageTotal = document.querySelector(".reader-page-total");
 const stage = document.querySelector(".reader-stage");
 const frame = document.querySelector(".reader-frame");
 const loading = document.querySelector(".reader-loading");
 
 const MANGA_HISTORY_KEY = "ekoweb-manga-history-v7";
 let loadTimer = 0;
+let totalPages = 0;
 
 function readHistory() {
     try {
@@ -51,12 +52,31 @@ function savePage(page) {
     writeHistory(items.slice(0, 300));
 }
 
+function updatePageDisplay(page) {
+    const current = Math.max(1, Math.floor(Number(page) || 1));
+    pageInput.value = current;
+    pageInput.max = totalPages > 0 ? totalPages : "";
+    pageTotal.textContent = totalPages > 0 ? `/ ${totalPages}` : "/ …";
+}
+
+async function loadTotalPages() {
+    if (!item?.identifier) return;
+    try {
+        const response = await fetch(`/api/archive-page-count?identifier=${encodeURIComponent(item.identifier)}`, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        totalPages = Math.max(0, Number(data.total || 0));
+        updatePageDisplay(pageInput.value);
+    } catch {
+        totalPages = 0;
+        updatePageDisplay(pageInput.value);
+    }
+}
+
 function setManualPage(page, { reload = true } = {}) {
     const value = Math.max(1, Math.floor(Number(page) || 1));
     savePage(value);
-    pageInput.value = value;
-    externalLink.href = archiveDetailsURL(item.identifier, value);
-
+    updatePageDisplay(value);
     if (reload) {
         embed(archiveEmbedURL(item.identifier, value), `正在打开第 ${value} 页……`);
     }
@@ -72,14 +92,11 @@ function setManualPage(page, { reload = true } = {}) {
 function archiveEmbedURL(identifier, page) {
     const id = encodeURIComponent(identifier);
     const leaf = Math.max(0, Number(page || 1) - 1);
-    return `https://archive.org/embed/${id}?ui=embed#page/n${leaf}/mode/1up`;
+    // 使用 Archive.org 的 theater（完整 BookReader）页面，而不是精简 embed。
+    // 精简 embed 会在手机宽度下隐藏底部 Page / 进度条；theater 模式保留官方底栏。
+    return `https://archive.org/details/${id}/page/n${leaf}/mode/1up?view=theater`;
 }
 
-function archiveDetailsURL(identifier, page) {
-    const id = encodeURIComponent(identifier);
-    const leaf = Math.max(0, Number(page || 1) - 1);
-    return `https://archive.org/details/${id}/page/n${leaf}/mode/1up`;
-}
 
 function leave() {
     if (history.length > 1) history.back();
@@ -107,8 +124,7 @@ function trackArchivePage(event) {
     if (match) {
         const page = Number(match[1]) + 1;
         savePage(page);
-        pageInput.value = page;
-        externalLink.href = archiveDetailsURL(item.identifier, page);
+        updatePageDisplay(page);
     }
 }
 
@@ -124,7 +140,7 @@ function embed(url, message) {
     }, { once: true });
 
     loadTimer = window.setTimeout(() => {
-        loading.textContent = "阅读器仍在加载；网络较慢时可以继续等待，或点右上角外部打开。";
+        loading.textContent = "阅读器仍在加载；网络较慢时可以继续等待。";
     }, 12000);
 }
 
@@ -141,17 +157,16 @@ function init() {
     if (kind === "manga" && item.identifier) {
         const page = savedPage();
         progressControls.hidden = false;
-        pageInput.value = page;
+        updatePageDisplay(page);
         savePage(page);
-        externalLink.href = archiveDetailsURL(item.identifier, page);
-        embed(archiveEmbedURL(item.identifier, page), "正在加载官方 BookReader……");
+        loadTotalPages();
+        embed(archiveEmbedURL(item.identifier, page), "正在加载官方完整 BookReader……");
         return;
     }
 
     if (kind === "fashion" && item.url) {
         stage.classList.add("is-fashion");
         layoutToggle.hidden = false;
-        externalLink.href = item.url;
         embed(item.url, "正在加载服装阅读器……");
         return;
     }
