@@ -83,12 +83,16 @@ function normalizePageNumber(page) {
     return totalPages > 0 ? Math.min(totalPages, value) : value;
 }
 
-function setManualPage(page, { reload = true } = {}) {
+async function setManualPage(page, { reload = true } = {}) {
     const value = normalizePageNumber(page);
     savePage(value);
     updatePageDisplay(value);
     if (reload) {
-        embed(archiveEmbedURL(item.identifier, value, item.bookPath), `正在打开第 ${value} 页……`);
+        pageSave.disabled = true;
+        pageSave.textContent = "定位中…";
+        const bookPath = item.bookPath || await resolveBookPath();
+        embed(archiveEmbedURL(item.identifier, value, bookPath), `正在打开第 ${value} 页……`);
+        pageSave.disabled = false;
     }
 
     pageSave.textContent = "已跳转";
@@ -198,10 +202,12 @@ async function init() {
         progressControls.hidden = false;
         updatePageDisplay(page);
         savePage(page);
-        loadTotalPages();
-        loading.textContent = "正在识别漫画文件……";
-        const bookPath = await resolveBookPath();
-        embed(archiveEmbedURL(item.identifier, page, bookPath), "正在加载官方完整 BookReader……");
+        // 手机优先：不要等待 Archive.org 元数据，先立刻显示官方阅读器。
+        embed(archiveEmbedURL(item.identifier, page, item.bookPath || ""), "正在加载官方完整 BookReader……");
+
+        // 合集路径与总页数都在后台处理，避免两个慢请求阻塞首屏。
+        archiveSubpathPromise = resolveBookPath();
+        window.setTimeout(() => loadTotalPages(), 1800);
         return;
     }
 
