@@ -1,7 +1,3 @@
 requests>=2.31,<3
 beautifulsoup4>=4.12,<5
-
 PyMuPDF>=1.24,<2
-
-
-v13：漫画改用 Internet Archive 官方 BookReader iframe；服装直接嵌入来源页面。独立沉浸页，不再下载整本 PDF。
